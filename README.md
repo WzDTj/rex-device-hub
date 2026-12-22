@@ -1,59 +1,121 @@
-# rex-device-hub
+# Rex Device Hub
 
-在 Mac mini 的 Rex 窗格里看 **iOS Simulator 或 Android Emulator**，用同一窗格点按、拖动、输入文字。出门只需用 iPhone 上的 Rex 连回这个会话，不必共享整张 Mac 桌面。模拟器和 App 始终运行在 Mac 上。
+View and control iOS and Android simulators directly in a [Rex](https://www.superlogical.com/rex) terminal pane.
 
-这是一个独立 Node CLI，不是 Rex 插件，不依赖 Rex Native Sim，也不要求被测 App 使用 Expo。它不提供浏览器入口，不需要订阅 EAS 或把模拟器端口开放到公网。
+Rex Device Hub streams the display of a running simulator to a terminal using the Kitty graphics protocol and forwards input events back to the device. Use it alongside an editor, shell, or coding agent, locally or through a remote Rex session.
 
-## 快速使用
+> **Status:** Experimental. Both capture backends have been tested on macOS; iPhone client compatibility and remote interaction performance are still being validated.
 
-在 Mac 上先从 Simulator 或 Android Studio 启动要看的设备，再进入项目：
+## Features
+
+- iOS Simulator and Android Emulator support from a single CLI.
+- Live display capture, single-pointer touch input, and keyboard input.
+- Automatic image fitting and orientation-aware coordinate mapping.
+- Configurable frame rate and image resolution.
+- Connection cleanup without stopping the simulator or modifying Rex configuration.
+- Framework-agnostic: works with native apps, React Native, Flutter, and other apps running on supported simulators.
+
+## Requirements
+
+| Component | Requirement |
+| --- | --- |
+| Host | macOS, Node.js 22 or later |
+| Terminal | Rex with Kitty graphics and terminal mouse reporting support |
+| iOS | Xcode with an installed Simulator runtime |
+| Android | Android SDK Platform-Tools, Android Emulator, and FFmpeg available on `PATH` |
+
+No Expo project, EAS subscription, or additional remote-desktop server is required.
+
+## Installation
 
 ```sh
-cd ~/WorkSpace/rex-device-hub
-npm ci                    # 首次安装或锁文件变动时运行，平时不用
+git clone https://github.com/WzDTj/rex-device-hub.git
+cd rex-device-hub
+npm ci
+```
+
+## Quick start
+
+Start a simulator in Xcode, Device Hub, Android Studio, or the corresponding command-line tools. Then list the available devices:
+
+```sh
 node src/cli.mjs --list
 ```
 
-在现有 Rex 窗格中执行下面**其中一条**，旁边会新开一个模拟器窗格：
+Open a preview in a new Rex split:
 
 ```sh
-rex split --label "Android" -- node "$PWD/src/cli.mjs" android
+# iOS
 rex split --label "iOS" -- node "$PWD/src/cli.mjs" ios
+
+# Android
+rex split --label "Android" -- node "$PWD/src/cli.mjs" android
 ```
 
-只有一台对应平台的设备在运行时自动选中；多台时输入序号。也可以在平台名后写 `--list` 列出的完整设备 ID，例如 `node src/cli.mjs android emulator-5554`。若已经在想用的 Rex 窗格里，直接运行 `node src/cli.mjs ios` 或 `android` 即可。
-
-1. 在 iPhone 的 Rex 打开 Mac mini 上同一个 session/window，切进这个窗格。沿用你已有的 Rex/Ponte 连接，不另开 ADB、VNC 或 Hub 端口。
-2. 单指点按和拖动依赖 Rex 客户端把操作转换成终端鼠标事件。键盘可输文字、回车、退格和方向键。首版不模拟双指缩放，不转发音频。
-3. **Ctrl+C 或 Ctrl+Q** 退出，恢复终端并关闭本次采集，不关闭设备。切换到另一个 pane 不等于退出；不看时主动退出，省流量和 CPU。
-
-默认每秒最多 10 帧、长边 640 像素。蜂窝网先从以下设置起步，稳定后再加：
+To render into the current pane, run `node src/cli.mjs ios` or `node src/cli.mjs android` directly. When multiple matching devices are running, select one interactively or pass its ID:
 
 ```sh
-node src/cli.mjs android --fps 4 --max-dimension 480
+node src/cli.mjs android emulator-5554
 ```
 
-## 数据是怎么走的
+For remote use, open the same Rex session on the client device. Capture and input are handled on the host; Rex transports the terminal pane.
 
-| | 画面和输入路径 |
-|---|---|
-| iOS | 启动一份 **仅绑定 127.0.0.1、随机端口、要求 token** 的本地 Expo Device Hub。由它的 serve-sim 原生 helper 读取模拟器画面；CLI 收 MJPEG、按显示方向和大小转 PNG，通过本地认证 WebSocket 送输入。 |
-| Android | 使用 Expo serve-emu 的 **scrcpy** 后端，经本机已授权 ADB 连接 Android Emulator，采集 H.264、回传触控/按键。Mac 上用 FFmpeg 解码输出 PNG。不是模拟器 gRPC，不需要改 gRPC 权限、开网络 ADB 或装一份全局 scrcpy。 |
-| 共用 | 用 Kitty graphics protocol 在 Rex pane 内显示 PNG；终端事件转换成该设备的坐标、按键或文字。Rex 负责从 Mac 把这个 pane 带到手机。 |
+## Usage
 
-局域网或手机不直连 Expo Hub。Hub token 不打印到用户终端，临时发现文件位于本次进程的私有目录；正常退出时回收。Android 会部署一个临时采集 helper 到选中的模拟器。既不自动开关模拟器，也不改 Rex 全局配置。两端没有音视频通话、外部中继或云端构建服务。
+```text
+rex-device-hub [ios|android] [device-id]
+rex-device-hub --list [ios|android]
+```
 
-## 本机条件与排查
+| Option | Description | Default |
+| --- | --- | --- |
+| `-l`, `--list` | List available devices without booting them | |
+| `--fps <n>` | Target frame rate, 1–60 | `10` |
+| `--max-dimension <n>` | Maximum frame width or height in pixels, 64–4096 | `640` |
+| `-h`, `--help` | Show command help | |
 
-- **公共：** Node.js 22+、项目依赖、支持 Kitty 图形的 Rex 交互终端。普通日志、管道和不支持图形协议的终端不能用来验画面；列设备不要求 TTY。若新窗格提示找不到 `node`，将命令里的 `node` 替换为 Mac 上 `command -v node` 的绝对路径。
-- **iOS：** 需 Xcode 和已安装的 Simulator Runtime。设备显示 `stopped` 时先自己启动它；没找到时用 `xcrun simctl list devices booted` 对照，确认 Xcode 当前选中的开发目录。采集使用 Expo 的版本相关 helper；Xcode 升级后需重验。
-- **Android：** 需 Android SDK 的 platform-tools、Emulator 和 PATH 上的 `ffmpeg`；先用 `adb devices` 检查本机 AVD 处于 `device` 状态。支持常见 SDK 路径或 `ANDROID_HOME`。首次捕获若无缓存会从 scrcpy 官方发布下载固定版本的 server，并校验 SHA-256；仅列设备不会下载。暂不接受实体设备。
-- **只有手机没看到画面：** 先在 Mac 的原 Rex pane 验证是否出帧，再检查手机连的是同一会话、客户端是否渲染 Kitty 图片/转发鼠标。移动网络下图像按帧传输，不等同于低码率视频串流，先降 `--fps` 和 `--max-dimension`。
+For bandwidth-constrained connections, reduce the frame rate and maximum dimension:
 
-## 验证与边界
+```sh
+node src/cli.mjs ios --fps 5 --max-dimension 480
+```
 
-`npm test` 运行隔离测试，不要求开启模拟器。覆盖 Hub 生命周期、令牌保护、断连退出、双平台帧/输入与终端处理。
+Click or drag within the preview to send touch input. Type to forward text and supported keys. Press **Ctrl+C** or **Ctrl+Q** to close the preview.
 
-Mac mini 上已实测：CLI 列出双平台设备；独立 Rex 会话连接已启动的 Android Emulator，运行后 Ctrl+C 正常退出；一次性 iOS 27.3 Simulator 通过真实 Hub 捕获到 PNG 帧并发送一次滑动，之后继续出帧，临时设备已清理。**没有人工确认 Rex 客户端的最终像素显示，以上也不是 iPhone 真机端到端测试**。手机的实际画面、点按/拖动、中文输入法及蜂窝网延迟，仍需在真实 Rex iOS 客户端上验收。
+## Architecture
 
-依赖接口固定到本仓库的锁文件。参考：[Expo Device Hub](https://github.com/expo/expo-device-hub)、[scrcpy](https://github.com/Genymobile/scrcpy)、[Kitty 图形协议](https://sw.kovidgoyal.net/kitty/graphics-protocol/)、[Rex CLI](https://www.superlogical.com/rex/docs/reference/cli)。
+```mermaid
+flowchart LR
+    IOS[iOS Simulator] <-->|CoreSimulator| SIM[serve-sim]
+    AND[Android Emulator] <-->|ADB / scrcpy| EMU[serve-emu]
+    SIM <-->|MJPEG / WebSocket| CLI[Rex Device Hub]
+    EMU <-->|H.264 / input| CLI
+    CLI <-->|Kitty graphics / terminal input| REX[Rex pane]
+```
+
+The iOS backend uses [Expo Device Hub](https://github.com/expo/expo-device-hub) to capture simulator frames and send native input events. The Android backend reuses its [scrcpy](https://github.com/Genymobile/scrcpy)-based capture and control implementation. Frames are normalized to PNG and rendered via the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+
+The iOS helper binds to a random loopback port and requires an ephemeral session token. Android uses the local, authorized ADB connection. No additional public listening port is required. The Android backend downloads a pinned, checksum-verified scrcpy server on first use if it is not cached.
+
+## Limitations
+
+- Only already-running simulators and emulators are supported; physical devices are not supported.
+- Input support depends on the terminal client's mouse and keyboard reporting capabilities. Multi-touch gestures and audio forwarding are not implemented.
+- Terminal images are transmitted as PNG frames, so performance depends on bandwidth, resolution, and frame rate.
+- iOS capture depends on Xcode-compatible native helpers and may require updates after Xcode releases.
+
+## Development
+
+```sh
+npm ci
+npm test
+```
+
+The test suite covers device discovery, frame decoding, input mapping, terminal rendering, authentication, and process lifecycle. It does not require running simulators.
+
+## Acknowledgements
+
+- [Rex](https://www.superlogical.com/rex) for terminal multiplexing and remote sessions.
+- [Expo Device Hub](https://github.com/expo/expo-device-hub) for the simulator capture and input backends.
+- [scrcpy](https://github.com/Genymobile/scrcpy) for Android screen capture and control.
+- [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) for in-terminal image rendering.
