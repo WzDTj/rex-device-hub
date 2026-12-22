@@ -1,0 +1,11 @@
+{
+  "name": "rex-device-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Control local iOS and Android simulators from Rex terminal panes",
+  "bin": {"rex-device-hub": "src/cli.mjs"},
+  "scripts": {"start": "node src/cli.mjs", "test": "node --test"},
+  "engines": {"node": ">=22"},
+  "dependencies": {"expo-device-hub": "0.29.0", "sharp": "0.35.6"}
+}
